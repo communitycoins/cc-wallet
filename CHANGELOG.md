@@ -3,7 +3,7 @@
 This file records user-visible and operator-visible CC-WALLET releases. Detailed,
 copy-ready Forgejo release texts are stored in `release-notes/`.
 
-## [1.2.0] - Unreleased
+## [1.2.0] - 2026-12-06
 
 ### Added
 
