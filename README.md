@@ -8,6 +8,9 @@ It creates and restores deterministic wallets, derives addresses, builds and
 signs transactions locally, and obtains blockchain state through infrastructure
 operated by the participating coin communities.
 
+See [CHANGELOG.md](CHANGELOG.md) for the version history. Copy-ready Forgejo
+release texts are kept under [release-notes](release-notes/).
+
 The project started in 2023. A broad multicoin prototype was completed in
 January 2024 and development resumed in August 2026. The current work is not a
 cosmetic upgrade of that prototype: it establishes a new, deliberately narrow
@@ -62,55 +65,12 @@ There is deliberately no service worker in this release. Versioned browser
 asset query keys refresh changed JavaScript, CSS and language files without
 introducing a separate service-worker cache.
 
-### Hourly network metrics and seven-day detail
+### Local network logs
 
-`proxy.php` writes full operational events to UTC-dated files below the private
-`network-logs` directory. It retains the current date and six preceding dates;
-the fixed `network.log` left by an earlier release is no longer extended and is
-removed seven days after its last modification.
-
-Every completed request also updates a locked accumulator below
-`network-hours`. After the hour closes, the next request serializes the summary
-and active-coin rows as compact pipe-separated integers. The record contains
-request outcomes and payload-byte totals for wallet, directory, registration,
-ROT and central traffic; it never contains addresses, transaction IDs, raw
-transactions or request bodies. Byte fields measure application payloads, not
-HTTP or TLS framing.
-
-At shutdown `proxy.php` acquires the private `network.hour` sender watch
-non-blockingly. Under PHP-FPM, `fastcgi_finish_request()` releases the browser
-response before the bounded HTTPS submission begins. A failed submission keeps
-the completed accumulator and is retried after five minutes. A successful
-submission removes only that already accepted local accumulator; the seven-day
-detailed logs remain available for operator diagnosis.
-
-Bootstrap also acknowledges a self-consistent report that it deliberately
-discards because the proxy is not approved, the hour or record is invalid, or
-the archived hour conflicts with an earlier copy. The rejection remains in the
-bounded rejection log, while the matching digest acknowledgement lets existing
-proxy versions remove that report and continue with later hours. Bootstrap
-storage and configuration failures are not acknowledged and remain retryable.
-
-### X-help configuration collection
-
-Each proxy validates its public `tweets.json`, normalizes the configured help
-links and keeps the last accepted digest in the private `xhelp.report` watch.
-The first ordinary request after a semantic content change reports the new
-configuration after releasing the wallet response. Failed reports remain
-pending and retry after one minute; an absent or invalid file only produces a
-rate-limited local warning.
-
-The installation hostname (`proxyId`) is the archive identity. The bootstrap
-accepts a report only when the exact reporting proxy URL currently has status
-`OK` and stores the normalized configuration atomically as
-`CC-PROXY/xhelp/<proxyId>/tweets.json`. X-help configuration is deliberately
-independent of `primaryCoin`; any optional team or coin grouping belongs in the
-monitor presentation layer.
-
-X-help reporting is fail-open and has no effect on wallet routing. As with the
-hour metrics, the digest provides content integrity and idempotence but not
-sender authentication; `proxyId` remains operational metadata claimed by an
-`OK` proxy URL.
+`proxy.php` writes operational events to UTC-dated files below the private
+`network-logs` directory. It retains the current date and six preceding dates.
+The fixed `network.log` from earlier releases is removed seven days after its
+last modification.
 
 ### Routeable directory coverage
 
@@ -132,15 +92,17 @@ synchronous central hello. When that attempt fails, the older validated copy
 remains the availability fallback. Bootstrap-local requests never perform an
 external directory fetch.
 
-## Release number and language roadmap — 5 October 2026
+## Release number and language roadmap — 5 December 2026
 
-CC-WALLET-V2-007 shows `Version 1.1` on a separate centered line below the
-product name in Wallet Help. Version 1.1 promotes PAK after its complete
-acceptance gate; the corresponding Git release tag is `v1.1.0`. Git tags follow
-`vMAJOR.MINOR.PATCH`; the wallet deliberately shows only `MAJOR.MINOR` so an
-operational bug-fix build does not turn the Help screen into release
-engineering information. The first production release remains tagged
-`v1.0.0`.
+CC-WALLET_ROT-SUPPORT-014 shows `Version 1.2` on a separate centered line below
+the product name in Wallet Help. Version 1.2 adds complete mnemonic recovery,
+auditable transaction export, the calculator and cash-back workflow, faster
+PIN-aware startup, and operator provenance without changing the wallet storage
+or network protocol contracts. The corresponding Git release tag is
+`v1.2.0`. Git tags follow `vMAJOR.MINOR.PATCH`; the wallet deliberately shows
+only `MAJOR.MINOR` so an operational bug-fix build does not turn the Help screen
+into release engineering information. Earlier production releases remain
+tagged `v1.0.0` and `v1.1.0`.
 
 This compatible patch also closes an open Receive or Send panel before the
 Balance dialog changes coin, reports the calculated tiered fee beside an
@@ -149,7 +111,8 @@ amount so it cannot hide the final digits.
 
 - `PATCH` is increased for compatible bug fixes, performance work and wording
   or translation corrections.
-- `MINOR` is increased when another coin becomes fully supported and visible.
+- `MINOR` is increased for a fully supported new coin or another substantial,
+  backward-compatible wallet or operator capability.
 - `MAJOR` is reserved for a breaking wallet, storage or network-contract
   change.
 
@@ -434,9 +397,6 @@ The EFL proxy currently uses a 30-second ROT history timeout and the wallet a
 truths. Network logs record route, attempts, request and response bytes, total
 relay time, and outcome so that limits can be based on measurements.
 
-Service health can be monitored at:
-https://communitycoins.org/rots/
-
 EFL currently has multiple configured ROT positions. DEM began with one. The
 next operational phase is to measure real use, identify slow history patterns,
 and add redundancy or adjust limits where the evidence requires it.
@@ -458,13 +418,13 @@ and add redundancy or adjust limits where the evidence requires it.
 - Reorganisation recovery exists in ROT but still deserves continued live-chain
   and failure testing.
 - Browser deployment, reproducible dependency builds, device testing, load
-  measurement, monitoring, and recovery documentation require further
+  measurement, and recovery documentation require further
   production hardening.
 
 ## Near-term route
 
-1. Add deployment-version inventory so the monitor can compare the installed
-   public-file checksums of each proxy with known release manifests.
+1. Publish Wallet 1.2 and use proxy `sourceId` plus the release manifest to
+   inventory deployed proxy versions.
 2. Integrate remaining coins one at a time behind the same acceptance gate,
    without expanding the frozen minimal interface prematurely.
 3. Review the Portuguese and Russian tables with their coin teams and
@@ -472,8 +432,8 @@ and add redundancy or adjust limits where the evidence requires it.
    commitments are already visible but disabled in the selector. Urdu also
    requires right-to-left layout tests; Japanese requires font, line-breaking
    and narrow-screen checks.
-4. Measure state and history load, then add ROT/proxy redundancy and tune limits
-   from observed data.
+4. Measure state and history load, then use the results to add ROT/proxy
+   redundancy and tune limits.
 5. Continue deployment, backup/recovery, reorganisation, hostile-input and
    device testing before describing CC-WALLET as production-ready.
 

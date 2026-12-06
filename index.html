@@ -1,8 +1,10 @@
 <!DOCTYPE html>
-<!-- [CC-WALLET-V2-007]
-Promote validated PAK support for Community Coins Wallet 1.1.
-Base: - Derived from CC-WALLET-V2-006
+<!-- [CC-WALLET_ROT-SUPPORT-014]
+Publish the tested recovery, history and calculator improvements as Wallet 1.2.
+Base: - Derived from CC-WALLET-V2-007
 Changes:
+- [CC-WALLET_ROT-SUPPORT-014] Identify Wallet 1.2 and refresh the canonical JavaScript asset
+- Preserve the Wallet 1.1 multicoin acceptance and interface contract
 - [CC-WALLET-V2-007] Expose PAK as a production wallet coin and identify Wallet 1.1
 - [CC-WALLET-V2-006] Make broadcast warnings coin-neutral and amount precision coin-specific
 - Prevent invalid Receive amounts and simplify calculator currency dialogs
@@ -277,7 +279,7 @@ Changes:
       </div>
       <div class="div-center wallet-help-product">
         <p class=T>Community Coins wallet</p>
-        <p class=wallet-version>Version 1.1</p>
+        <p class=wallet-version>Version 1.2</p>
       </div>
     </div>
     <div class="panel">
@@ -861,7 +863,7 @@ const bitcoin2.ECPair = window.ECPair;
 <script src="js/wordlist_english.js"></script>
 <script src="js/jsbip39.js"></script>
 <script src="js/entropy.js"></script>
-<script src='rooty.js?v=CC-WALLET_ROT-SUPPORT-001'></script>
+<script src='rooty.js?v=CC-WALLET_ROT-SUPPORT-014'></script>
 
 </body>
 </html>

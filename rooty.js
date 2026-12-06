@@ -1,7 +1,31 @@
-/* [CC-WALLET_ROT-SUPPORT-001]
-Repair mnemonic recovery across every coin and add bounded wallet support diagnostics.
-Base: - Derived from CC-WALLET-V2-007
+/* [CC-WALLET_ROT-SUPPORT-014]
+Prepare the tested support series as clean UTF-8 Wallet 1.2 source.
+Base: - Derived from CC-WALLET_ROT-SUPPORT-013
 Changes:
+- [CC-WALLET_ROT-SUPPORT-014] Restore valid UTF-8 source encoding and intended language labels
+- Preserve the tested mnemonic recovery, CSV history, calculator, cash-back and startup changes
+- [CC-WALLET_ROT-SUPPORT-013] Expose the asynchronous local configuration readiness promise
+- Decide whether to request a password only after PIN configuration has resolved
+- [CC-WALLET_ROT-SUPPORT-012] Reduce the in-page splash minimum from two seconds to 350 milliseconds
+- Reveal the locally prepared wallet shell before the 200 millisecond splash fade
+- Keep PIN presentation covered while leaving wallet synchronization and recovery outside the splash gate
+- [CC-WALLET_ROT-SUPPORT-011] Label the setting Cash Back percentage (#) without permanent helper text
+- Replace calculator controls and native keypad with a short amount/currency cash-back confirmation after #
+- Keep the cash-back confirmation visible until the calculator is used again
+- Return to the clean 008 base; diagnostic startup changes from 009 and 010 are intentionally excluded
+- [CC-WALLET_ROT-SUPPORT-008] Add C before the calculator operators and clear the active amount immediately
+- Use the same inline operand editor for desktop +, -, *, / and % keys
+- Add # for instant cash-back percentage calculation with an origin-device setting
+- Place the touch operator bar below all three calculator rows
+- [CC-WALLET_ROT-SUPPORT-007] Remove redundant equals and cancel buttons from the inline operand editor
+- Apply on Enter/Done and close the full operator bar plus input focus after success
+- Keep outside-tap and Escape cancellation without extra visible controls
+- [CC-WALLET_ROT-SUPPORT-006] Replace the operator bar's browser prompt with an inline decimal operand field
+- Keep calculator and operand fields on the same native numeric-keyboard input mode
+- Add inline equals and cancel controls while retaining the five compact operator choices
+- [CC-WALLET_ROT-SUPPORT-005] Add only +, -, *, / and % beside the focused calculator field on touch devices
+- Preserve the browser keyboard, caret, selection and delete behaviour without changing input type or inputmode
+- Reuse the existing arithmetic operand dialogs and dismiss the bar outside calculator context
 - [CC-WALLET_ROT-SUPPORT-001] Scan indices 0..50 once for every coin after mnemonic-only recovery
 - Persist recovery until every coin has matching state/history checkpoints and reconstruct evidenced Receive rotation
 - Add hidden rescanWalletCoin(coin,apply) balance audit and explicit repair modes for older recovered wallets
@@ -384,12 +408,13 @@ function configurationDef() {
   let pin = null;
   let hash = null;
   let birth = null; 
-  fetchConfiguration().catch(error => {
+  const ready=fetchConfiguration().catch(error => {
     console.error("Error fetching data", error);
   });
   function Pin() {return pin}
   function Hash() {return hash}
   function Birth() {return birth}
+  function Ready() {return ready}
   function pinDefined() {return(pin===true||pin==null)}
   async function fetchConfiguration() {
     const data = await configuration(); 
@@ -401,6 +426,7 @@ function configurationDef() {
     Pin,
     Hash,
     Birth,
+    Ready,
     pinDefined
   };
 }
@@ -454,7 +480,8 @@ var combos={}
 const helloWoldTimeOut=60000
 const internetRequestTimeout=12000
 var flashTo=setTimeout("",50)
-const splashTimeout=2000
+const splashTimeout=350
+const splashFadeDuration=200
 const onlineTimeout=5000
 const walletBootMarkPrefix="efl-wallet-"
 function markWalletBoot(stage){
@@ -491,21 +518,46 @@ function online() {
 
 var startupPinReadyResolve
 var startupPinReady=new Promise(function(resolve){startupPinReadyResolve=resolve})
-
-setTimeout(() => {
-  $$$("#splashScreen").style.transition = "opacity 1s ease-in";
-  $$$("#splashScreen").style.opacity = "0";
-}, splashTimeout);
-
-$$$("#splashScreen").addEventListener("transitionend", () => {
-  splashScreen.remove();
-  markWalletBoot("splash-removed")
-  if (settings.pinDefined()){
-    getPin(function(){startupPinReadyResolve(true)},false,false,false)
-  }else{
-    startupPinReadyResolve(true)
+var splashAfterClose
+var splashClosing=false
+function fadeStartupSplash(afterClose){
+  var splash=$$$("#splashScreen")
+  if (typeof afterClose==="function"){splashAfterClose=afterClose}
+  if (splash==null){
+    if (splashAfterClose!=null){var callback=splashAfterClose;splashAfterClose=undefined;callback()}
+    return false
   }
-});
+  if (splashClosing){return false}
+  splashClosing=true
+  splash.style.transition="opacity "+splashFadeDuration+"ms ease-out"
+  splash.style.opacity="0"
+  return true
+}
+function revealWalletAfterStartup(){
+  var wallet=$$$("#wallet")
+  if (wallet!=null){wallet.style.visibility="visible"}
+  markWalletBoot("wallet-shell-ready")
+  fadeStartupSplash()
+  return wallet!=null
+}
+
+setTimeout(function(){
+  settings.Ready().then(function(){
+    if (settings.pinDefined()){
+      fadeStartupSplash(function(){getPin(function(){startupPinReadyResolve(true)},false,false,false)})
+    }else{
+      startupPinReadyResolve(true)
+    }
+  })
+},splashTimeout)
+
+$$$("#splashScreen").addEventListener("transitionend",function(event){
+  var splash=$$$("#splashScreen")
+  if ((splash==null)||(event.target!==splash)||(event.propertyName!=="opacity")){return}
+  splash.remove()
+  markWalletBoot("splash-removed")
+  if (splashAfterClose!=null){var callback=splashAfterClose;splashAfterClose=undefined;callback()}
+})
 
 var networks={}
 var supportedCoins={}
@@ -961,6 +1013,14 @@ connections["cc-prices"]={state:"idle",lastTime:null,repeat:3500,url:"https://co
 connections["global-asset-prices"]={state:"idle",lastTime:null,repeat:3600,url:"https://communitycoins.org/marketmerge/?rates"}
 var inputElement
 const operands=$$$('#operands').innerHTML.split("|")[0]
+var calculatorOperatorBar
+var calculatorOperatorInput
+var calculatorOperatorChoices
+var calculatorOperandEditor
+var calculatorOperandInput
+var calculatorActiveOperator
+var calculatorOperatorBaseValue
+var calculatorCashbackResult
 var skipMemoChange=false
 var walletCount
 var walletSwitching=false
@@ -1006,6 +1066,7 @@ const pendingBroadcastStorageKey="pendingBroadcasts"
 const confirmedOutpointWatchStorageKey="confirmedOutpointWatch"
 const walletSpendLockStorageKey="walletSpendLock"
 const expertModeStorageKey="expertMode"
+const cashbackPercentageStorageKey="cashbackPercentage"
 const receiveAddressStorageKey="receiveAddressState"
 const mnemonicRecoveryStorageKey="mnemonicRecovery"
 const confirmedBalanceCacheStorageKey="confirmedBalanceCache"
@@ -1014,6 +1075,7 @@ const walletStorageIdStorageKey="walletStorageId"
 const walletSessionMarkerStorageKey="walletSessionMarker"
 const walletSessionChannelName="cc-wallet-session"
 const legacyWalletContextStorageKeys=["activeWalletId","walletContextTransition"]
+const deviceStorageKeys=[cashbackPercentageStorageKey]
 const mnemonicWordCounts=[12,15,18,21,24]
 const historyPeekHeight=48
 const historyMaximumHeight=480
@@ -1050,7 +1112,7 @@ function storageKeys(){
 function exportWalletStorage(){
   var wallet={}
   storageKeys().forEach(function(key){
-    if ((key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)){return}
+    if ((key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)||deviceStorageKeys.includes(key)){return}
     var value=localStorage.getItem(key)
     if (value!=null){wallet[key]=value}
   })
@@ -1194,11 +1256,11 @@ function replaceActiveWalletStorage(wallet,selectedIds){
   var targetIds=JSON.stringify(selectedIds)
   localStorage.setItem("ids",targetIds)
   storageKeys().forEach(function(key){
-    if ((key==="ids")||(key===walletStorageIdStorageKey)||(key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)){return}
+    if ((key==="ids")||(key===walletStorageIdStorageKey)||(key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)||deviceStorageKeys.includes(key)){return}
     if (!Object.prototype.hasOwnProperty.call(wallet,key)){localStorage.removeItem(key)}
   })
   for (const key in wallet){
-    if ((key==="ids")||(key===walletStorageIdStorageKey)||(key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)){continue}
+    if ((key==="ids")||(key===walletStorageIdStorageKey)||(key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)||deviceStorageKeys.includes(key)){continue}
     localStorage.setItem(key,String(wallet[key]))
   }
   legacyWalletContextStorageKeys.forEach(function(key){localStorage.removeItem(key)})
@@ -1211,9 +1273,9 @@ function replaceActiveWalletStorage(wallet,selectedIds){
 }
 function resetActiveWalletStorage(values={}){
   localStorage.removeItem("ids")
-  storageKeys().forEach(function(key){if ((key!=="ids")&&(key!==walletSessionMarkerStorageKey)){localStorage.removeItem(key)}})
+  storageKeys().forEach(function(key){if ((key!=="ids")&&(key!==walletSessionMarkerStorageKey)&&(!deviceStorageKeys.includes(key))){localStorage.removeItem(key)}})
   for (const key in values){
-    if ((key==="ids")||(key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)){continue}
+    if ((key==="ids")||(key===walletSessionMarkerStorageKey)||legacyWalletContextStorageKeys.includes(key)||deviceStorageKeys.includes(key)){continue}
     localStorage.setItem(key,String(values[key]))
   }
   ids=[]
@@ -2820,24 +2882,362 @@ function trim0(c){
   if (c.endsWith(".")) {c = c.slice(0, -1);}
   return c
 }
+function calculatorTouchOperatorBarRequired(){
+  var coarsePointer=(typeof window.matchMedia==="function")&&window.matchMedia("(pointer: coarse)").matches
+  var touchPoints=(typeof navigator.maxTouchPoints==="number")&&(navigator.maxTouchPoints>0)
+  return coarsePointer||touchPoints
+}
+function calculatorOperatorBarStyle(){
+  if ($$$("#calculatorOperatorBarStyle")!=null){return}
+  var style=document.createElement("style")
+  style.id="calculatorOperatorBarStyle"
+  style.textContent=`
+#calculatorOperatorBar{display:block;grid-column:1/-1;margin:.35rem 0 .15rem;padding:0 .2rem}
+#calculatorOperatorBar[hidden]{display:none}
+#calculatorOperatorChoices{display:grid;grid-template-columns:repeat(7,1fr);gap:.35rem}
+#calculatorOperatorChoices[hidden],#calculatorOperandEditor[hidden],#calculatorCashbackResult[hidden]{display:none}
+#calculatorOperandEditor{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:.35rem;align-items:center}
+#calculatorOperandEditor output{text-align:center;font:600 1.15rem/1 sans-serif}
+#calculatorOperandInput{min-width:0;min-height:2.4rem;border:1px solid #aeb7ba;border-radius:.45rem;padding:0 .5rem;font:1rem/1 sans-serif;text-align:right}
+#calculatorCashbackResult{min-height:2.4rem;display:flex;align-items:center;justify-content:center;border:1px solid #8db7a3;border-radius:.45rem;background:#e7f3ed;color:#172024;font:600 1rem/1.2 sans-serif;text-align:center;padding:0 .5rem}
+#calculatorOperatorBar button{min-height:2.4rem;border:1px solid #aeb7ba;border-radius:.45rem;background:#e7f3ed;color:#172024;font:600 1.15rem/1 sans-serif;touch-action:manipulation}
+#calculatorOperatorBar button:active{background:#cfe4da}
+`
+  document.head.appendChild(style)
+}
+function calculatorOperatorButton(operator){
+  var button=document.createElement("button")
+  button.type="button"
+  button.textContent=operator
+  button.dataset.calculatorOperator=operator
+  var labels={"+":"Add","-":"Subtract","*":"Multiply","/":"Divide","%":"Percentage"}
+  button.setAttribute("aria-label",labels[operator])
+  return button
+}
+function calculatorActionButton(label,action,accessibleLabel){
+  var button=document.createElement("button")
+  button.type="button"
+  button.textContent=label
+  button.dataset.calculatorAction=action
+  button.setAttribute("aria-label",accessibleLabel)
+  return button
+}
+function normalizeCashbackPercentage(value){
+  var text=String(value==null?"":value).trim().replace(/,/g,".")
+  if (!/^\d+(?:\.\d{0,4})?$/.test(text)){return null}
+  var percentage=Number(text)
+  if ((!Number.isFinite(percentage))||(percentage<0)||(percentage>100)){return null}
+  return String(percentage)
+}
+function cashbackPercentage(){
+  var normalized=normalizeCashbackPercentage(localStorage.getItem(cashbackPercentageStorageKey))
+  return normalized==null?0:Number(normalized)
+}
+function saveCashbackPercentage(value){
+  var normalized=normalizeCashbackPercentage(value)
+  if (normalized==null){return false}
+  localStorage.setItem(cashbackPercentageStorageKey,normalized)
+  refreshCashbackOperator()
+  return normalized
+}
+function refreshCashbackOperator(){
+  if (calculatorOperatorChoices==null){return false}
+  var button=calculatorOperatorChoices.querySelector('[data-calculator-action="cashback"]')
+  if (button==null){return false}
+  var percentage=cashbackPercentage()
+  button.disabled=!(percentage>0)
+  button.setAttribute("aria-label",percentage>0?"Apply "+percentage+" percent cash back":"Cash back percentage is not configured")
+  button.title=percentage>0?percentage+"% cash back":"Cash back percentage is not configured"
+  return percentage>0
+}
+function selectCalculatorOperatorInput(input){
+  if (input==null){return false}
+  if ((calculatorOperatorInput!=null)&&(calculatorOperatorInput!==input)){calculatorOperatorInput.setAttribute("aria-expanded","false")}
+  calculatorOperatorInput=input
+  inputElement=input
+  return true
+}
+function clearCalculatorAmount(){
+  if (calculatorOperatorInput==null){return false}
+  calculatorOperatorInput.value=""
+  calculatorOperatorInput.dispatchEvent(new Event("input",{bubbles:true}))
+  reCalc(calculatorOperatorInput)
+  focusCalculatorField(calculatorOperatorInput)
+  return true
+}
+function calculatorCashbackText(input){
+  var roles={inputReference:"Reference",inputFiat:"Fiat",inputSupported:"Supported"}
+  var role=input==null?undefined:roles[input.id]
+  var combo=role==undefined?null:$$$("#combo"+role)
+  var currency=combo==null?"":combo.value
+  var numeric=Number(input==null?NaN:input.value)
+  var amount=Number.isFinite(numeric)?trim0(numeric.toFixed(referenceDecimals(currency))):String(input==null?"":input.value)
+  var currencyLabel=currency===""?"":calculatorOptionLabels(currency).compact
+  return [amount,currencyLabel,translateValue("cash back")].filter(function(value){return value!==""}).join(" ")
+}
+function presentCashbackResult(input){
+  if ((calculatorOperatorBar==null)||(calculatorCashbackResult==null)){return false}
+  calculatorOperatorChoices.hidden=true
+  calculatorOperandEditor.hidden=true
+  calculatorCashbackResult.textContent=calculatorCashbackText(input)
+  calculatorCashbackResult.hidden=false
+  focusCalculatorField(calculatorCashbackResult)
+  return true
+}
+function applyCashback(){
+  if (calculatorOperatorInput==null){return false}
+  var percentage=cashbackPercentage()
+  if (!(percentage>0)){return false}
+  inputElement=calculatorOperatorInput
+  var applied=applyAlgebra("%",String(percentage),calculatorOperatorInput)
+  if (applied){presentCashbackResult(calculatorOperatorInput)}
+  return applied
+}
+function cashbackSettingStyle(){
+  if ($$$("#cashbackSettingStyle")!=null){return}
+  var style=document.createElement("style")
+  style.id="cashbackSettingStyle"
+  style.textContent=`
+#cashbackSetting{display:grid;grid-template-columns:minmax(0,1fr) 6rem 1.5rem;gap:.4rem;align-items:center;margin-top:.75rem;padding-top:.75rem;border-top:1px solid #d4d9da}
+#cashbackSetting input{min-width:0;text-align:right}
+#cashbackSettingStatus{grid-column:1/-1;font-size:.85em}
+#cashbackSettingStatus:empty{display:none}
+`
+  document.head.appendChild(style)
+}
+function commitCashbackSetting(input,status){
+  var saved=saveCashbackPercentage(input.value)
+  if (saved===false){
+    status.textContent=translateValue("Enter a percentage from 0 through 100")
+    return false
+  }
+  input.value=saved
+  status.textContent=""
+  return true
+}
+function renderCashbackSetting(){
+  var body=$$$("#id_modalbody")
+  if ((body==null)||($$$("#cashbackSetting")!=null)){return false}
+  cashbackSettingStyle()
+  var section=document.createElement("div")
+  section.id="cashbackSetting"
+  var label=document.createElement("label")
+  label.htmlFor="cashbackPercentage"
+  label.textContent=translateValue("Cash Back percentage (#)")
+  var input=document.createElement("input")
+  input.id="cashbackPercentage"
+  input.type="text"
+  input.inputMode="decimal"
+  input.setAttribute("inputmode","decimal")
+  input.setAttribute("enterkeyhint","done")
+  input.autocomplete="off"
+  input.value=String(cashbackPercentage())
+  var suffix=document.createElement("span")
+  suffix.textContent="%"
+  var status=document.createElement("div")
+  status.id="cashbackSettingStatus"
+  status.setAttribute("aria-live","polite")
+  status.textContent=""
+  input.addEventListener("input",function(){status.textContent=""})
+  input.addEventListener("change",function(){commitCashbackSetting(input,status)})
+  input.addEventListener("keydown",function(event){
+    if (event.key==="Enter"){
+      event.preventDefault()
+      if (commitCashbackSetting(input,status)){input.blur()}
+    }
+  })
+  section.appendChild(label)
+  section.appendChild(input)
+  section.appendChild(suffix)
+  section.appendChild(status)
+  body.appendChild(section)
+  return true
+}
+function focusCalculatorField(field){
+  if (field==null){return false}
+  try{field.focus({preventScroll:true})}catch(error){field.focus()}
+  return true
+}
+function resetCalculatorOperandEditor(){
+  if (calculatorOperatorChoices!=null){calculatorOperatorChoices.hidden=false}
+  if (calculatorOperandEditor!=null){calculatorOperandEditor.hidden=true}
+  if (calculatorCashbackResult!=null){calculatorCashbackResult.hidden=true;calculatorCashbackResult.textContent=""}
+  calculatorActiveOperator=undefined
+  calculatorOperatorBaseValue=undefined
+  if (calculatorOperandInput!=null){calculatorOperandInput.value=""}
+  return true
+}
+function beginCalculatorOperation(operator){
+  if ((calculatorOperatorInput==null)||(!["+","-","*","/","%"].includes(operator))){return false}
+  calculatorActiveOperator=operator
+  calculatorOperatorBaseValue=String(calculatorOperatorInput.value)
+  calculatorOperatorChoices.hidden=true
+  calculatorOperandEditor.hidden=false
+  calculatorOperandEditor.querySelector("output").textContent=operator
+  calculatorOperandInput.value=""
+  calculatorOperandInput.setAttribute("aria-label",operator+" operand")
+  focusCalculatorField(calculatorOperandInput)
+  return true
+}
+function applyCalculatorOperation(){
+  if ((calculatorOperatorInput==null)||(calculatorActiveOperator==null)){return false}
+  var operand=String(calculatorOperandInput.value).trim().replace(/,/g,".")
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(operand)){focusCalculatorField(calculatorOperandInput);return false}
+  inputElement=calculatorOperatorInput
+  inputElement.value=calculatorOperatorBaseValue
+  if (!applyAlgebra(calculatorActiveOperator,operand,inputElement)){focusCalculatorField(calculatorOperandInput);return false}
+  hideCalculatorOperatorBar(true)
+  return true
+}
+function buildCalculatorOperatorBar(){
+  if (calculatorOperatorBar!=null){return calculatorOperatorBar}
+  calculatorOperatorBarStyle()
+  var bar=document.createElement("div")
+  bar.id="calculatorOperatorBar"
+  bar.hidden=true
+  bar.setAttribute("role","toolbar")
+  bar.setAttribute("aria-label","Calculator operations")
+  var choices=document.createElement("div")
+  choices.id="calculatorOperatorChoices"
+  choices.appendChild(calculatorActionButton("C","clear","Clear calculator amount"))
+  ;["+","-","*","/","%"].forEach(function(operator){choices.appendChild(calculatorOperatorButton(operator))})
+  choices.appendChild(calculatorActionButton("#","cashback","Cash back percentage is not configured"))
+  var editor=document.createElement("div")
+  editor.id="calculatorOperandEditor"
+  editor.hidden=true
+  var operatorLabel=document.createElement("output")
+  var operand=document.createElement("input")
+  operand.id="calculatorOperandInput"
+  operand.type="text"
+  operand.inputMode="decimal"
+  operand.setAttribute("inputmode","decimal")
+  operand.setAttribute("enterkeyhint","done")
+  operand.autocomplete="off"
+  editor.appendChild(operatorLabel)
+  editor.appendChild(operand)
+  var cashbackResult=document.createElement("div")
+  cashbackResult.id="calculatorCashbackResult"
+  cashbackResult.hidden=true
+  cashbackResult.tabIndex=-1
+  cashbackResult.setAttribute("role","status")
+  cashbackResult.setAttribute("aria-live","polite")
+  bar.appendChild(choices)
+  bar.appendChild(editor)
+  bar.appendChild(cashbackResult)
+  bar.addEventListener("pointerdown",function(event){
+    var button=event.target.closest("button[data-calculator-operator]")
+    var action=event.target.closest("button[data-calculator-action]")
+    if ((button==null)&&(action==null)){return}
+    event.preventDefault()
+    if (button!=null){beginCalculatorOperation(button.dataset.calculatorOperator)}
+    else if (action.dataset.calculatorAction==="clear"){clearCalculatorAmount()}
+    else{applyCashback()}
+  })
+  bar.addEventListener("click",function(event){
+    var button=event.target.closest("button[data-calculator-operator]")
+    var action=event.target.closest("button[data-calculator-action]")
+    if (event.detail!==0){return}
+    if (button!=null){beginCalculatorOperation(button.dataset.calculatorOperator)}
+    else if ((action!=null)&&(action.dataset.calculatorAction==="clear")){clearCalculatorAmount()}
+    else if (action!=null){applyCashback()}
+  })
+  operand.addEventListener("keydown",function(event){
+    if (event.key==="Enter"){event.preventDefault();applyCalculatorOperation()}
+    if (event.key==="Escape"){event.preventDefault();hideCalculatorOperatorBar(true)}
+  })
+  calculatorOperatorChoices=choices
+  calculatorOperandEditor=editor
+  calculatorOperandInput=operand
+  calculatorCashbackResult=cashbackResult
+  calculatorOperatorBar=bar
+  refreshCashbackOperator()
+  return bar
+}
+function showCalculatorOperatorBar(input){
+  var panel=$$$("#panel-calc")
+  if ((panel==null)||(input==null)){return false}
+  var bar=buildCalculatorOperatorBar()
+  if (((calculatorOperatorInput!=null)&&(calculatorOperatorInput!==input))||((calculatorCashbackResult!=null)&&(!calculatorCashbackResult.hidden))){resetCalculatorOperandEditor()}
+  panel.appendChild(bar)
+  selectCalculatorOperatorInput(input)
+  input.setAttribute("aria-expanded","true")
+  refreshCashbackOperator()
+  bar.hidden=false
+  return true
+}
+function hideCalculatorOperatorBar(blurInput=false){
+  if (calculatorOperatorBar!=null){calculatorOperatorBar.hidden=true}
+  if (blurInput&&(calculatorOperandInput!=null)&&(document.activeElement===calculatorOperandInput)){calculatorOperandInput.blur()}
+  if (blurInput&&(calculatorCashbackResult!=null)&&(document.activeElement===calculatorCashbackResult)){calculatorCashbackResult.blur()}
+  resetCalculatorOperandEditor()
+  if (calculatorOperatorInput!=null){
+    calculatorOperatorInput.setAttribute("aria-expanded","false")
+    if (blurInput){calculatorOperatorInput.blur()}
+  }
+  calculatorOperatorInput=null
+}
+function configureCalculatorOperatorBar(){
+  var touch=calculatorTouchOperatorBarRequired()
+  var inputs=["inputReference","inputFiat","inputSupported"].map(function(id){return $$$("#"+id)}).filter(Boolean)
+  inputs.forEach(function(input){
+    input.setAttribute("aria-controls","calculatorOperatorBar")
+    input.setAttribute("aria-expanded","false")
+    input.addEventListener("focus",function(){
+      selectCalculatorOperatorInput(input)
+      if (touch){showCalculatorOperatorBar(input)}
+    })
+    input.addEventListener("blur",function(){
+      setTimeout(function(){
+        if ((calculatorOperatorBar!=null)&&calculatorOperatorBar.contains(document.activeElement)){return}
+        hideCalculatorOperatorBar(false)
+      },0)
+    })
+  })
+  document.addEventListener("pointerdown",function(event){
+    if ((calculatorOperatorBar!=null)&&calculatorOperatorBar.contains(event.target)){return}
+    if (inputs.includes(event.target)){return}
+    hideCalculatorOperatorBar(false)
+  })
+  return true
+}
 function algebra(operator){
-  var x,p
   try {
-    p=prompt(operator+" operation") //operands[operands[0].indexOf(operator)+1]
-  	p=p.replace(/\,/,".")
-    if (operator== "%"){inputElement.value=inputElement.value*p/100;reCalc(inputElement.id)}
-    if (operator== "*"){inputElement.value=inputElement.value*p;reCalc(inputElement.id)}
-    if (operator== "/"){inputElement.value=inputElement.value/p;reCalc(inputElement.id)}
-    if (operator== "+"){inputElement.value=add(inputElement.value,p);reCalc(inputElement.id)}
-    if (operator== "-"){inputElement.value=subtract(inputElement.value,p);reCalc(inputElement.id)}
+    var operand=prompt(operator+" operation") //operands[operands[0].indexOf(operator)+1]
+    if (operand==null){return false}
+    return applyAlgebra(operator,operand,inputElement)
   } catch (e) {}
+  return false
+}
+function applyAlgebra(operator,operand,target=inputElement){
+  if ((target==null)||(!["+","-","*","/","%"].includes(operator))){return false}
+  operand=String(operand).trim().replace(/,/g,".")
+  if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)$/.test(operand)){return false}
+  var base=String(target.value)
+  if (operator== "%"){target.value=Number(base)*Number(operand)/100}
+  if (operator== "*"){target.value=Number(base)*Number(operand)}
+  if (operator== "/"){target.value=Number(base)/Number(operand)}
+  if (operator== "+"){target.value=add(base,operand)}
+  if (operator== "-"){target.value=subtract(base,operand)}
+  reCalc(target.id)
+  return true
 }
 function calc(e){
-  inputElement=e.target
+  selectCalculatorOperatorInput(e.target)
   var valid="0123456789."+String.fromCharCode(8)
   var key = e.key
+  if ((key==="c")||(key==="C")){
+    showCalculatorOperatorBar(e.target)
+    clearCalculatorAmount()
+    return false
+  }
+  if (key==="#"){
+    showCalculatorOperatorBar(e.target)
+    applyCashback()
+    return false
+  }
   if (operands.indexOf(key)>=0){
-    setTimeout(() => algebra(`${key}`), 100);
+    showCalculatorOperatorBar(e.target)
+    beginCalculatorOperation(key)
     return false;
   }
   if ((e.target.value=="0")&&(key!=".")) {e.target.value=""}
@@ -3019,7 +3419,7 @@ function promotionCountry(coin){
   const countriesByLanguage={
     en:{efl:"the Netherlands",aur:"Iceland",cdn:"Canada",dem:"Germany",pak:"Pakistan",slg:"the United Kingdom",cesc:"Portugal",fjc:"Japan",rubtc:"Russia"},
     nl:{efl:"Nederland",aur:"IJsland",cdn:"Canada",dem:"Duitsland",pak:"Pakistan",slg:"het Verenigd Koninkrijk",cesc:"Portugal",fjc:"Japan",rubtc:"Rusland"},
-    is:{efl:"Hollandi",aur:"Ãslandi",cdn:"Kanada",dem:"ÃžÃ½skalandi",pak:"Pakistan",slg:"Bretlandi",cesc:"PortÃºgal",fjc:"Japan",rubtc:"RÃºsslandi"}
+    is:{efl:"Hollandi",aur:"Íslandi",cdn:"Kanada",dem:"Þýskalandi",pak:"Pakistan",slg:"Bretlandi",cesc:"Portúgal",fjc:"Japan",rubtc:"Rússlandi"}
   }
   var names=countriesByLanguage[language]||countriesByLanguage.en
   return names[coin]||T("txtPromotionHomeCommunity")
@@ -3180,6 +3580,7 @@ function configureCurrencyDialog(menu){
   enforceCurrencyDialogSelection(menu)
 }
 async function dial(diaLog,help,save) {
+  hideCalculatorOperatorBar(true)
   if (!modal.classList.contains("show")){dialogReturnFocus=document.activeElement}
   if ($$$("#exit0").classList.contains("invisible")) {$$$("#exit0").classList.toggle("invisible")}
   if ($$$("#exit1").classList.contains("invisible")) {$$$("#exit1").classList.toggle("invisible")}
@@ -3242,6 +3643,7 @@ async function dial(diaLog,help,save) {
     var expertControl=$$$('#id_modalbody #idExpertMode')
     if (expertControl!=null){expertControl.checked=isExpertMode()}
     updateWalletSpendLockPresentation()
+    renderCashbackSetting()
   }
   if ((diaLog=="paymentRequest")||(diaLog=="sendRequest")){
     if ($$$('#idMemo').value.trim().subs(0,8)=="balance ") {
@@ -3293,7 +3695,7 @@ async function dial(diaLog,help,save) {
       const isAvailable=availableLanguages.has(option)
       if (option==language){checked=' checked'} else {checked=''}
       const disabled=isAvailable?'':' disabled'
-      const unavailable=isAvailable?'':` <span class="language-status">â€” ${translateValue("not available yet")}</span>`
+      const unavailable=isAvailable?'':` <span class="language-status">— ${translateValue("not available yet")}</span>`
       languageButtons+=`<div class="radio-option language-option${isAvailable?'':' language-unavailable'}"><input id="language-option-${option}" type="radio" class="radio-button" name="languages" `
       languageButtons+=`value="${option}"${checked}${disabled}>`
       languageButtons+=`<label class="radio-label" for="language-option-${option}">${languageNames[option]} <span class="language-code">(${option})</span>${unavailable}</label></div>`;
@@ -4010,6 +4412,7 @@ function deleteWallet(nr){
 async function loadWallet(id){
   if (!assertWalletContext("wallet-switch",false)){return false}
   if (walletSwitching){return false}
+  hideCalculatorOperatorBar(true)
   walletSwitching=true
   try{
     const db=await openDatabase()
@@ -4082,6 +4485,7 @@ async function configurationReset(pin) {
     try{
       await deleteWalletDatabase()
       console_log("ROOTY removed")
+      localStorage.removeItem(cashbackPercentageStorageKey)
       resetActiveWalletStorage({})
       location.reload()
       return true
@@ -5089,6 +5493,7 @@ function resetWalletState(reason="wallet-change",coin=stateCoin){
   supportedCoins[coin].connections=0
 }
 function switchStateCoin(coin,reason="coin-selection",wake=true){
+  hideCalculatorOperatorBar(true)
   if (!operationalWalletCoins().includes(coin)){throw new Error("State service unavailable for "+coin)}
   verifyCoinDerivation(coin)
   if (coin===stateCoin){
@@ -5565,6 +5970,7 @@ function setSendStatus(message,status=""){
 function setTransactionPresentation(mode){
   var allowed=['closed','receiveRequest','receiveObservation','sendEdit','sendConfirm','sendSubmitted']
   if (!allowed.includes(mode)){throw new Error("Invalid transaction presentation")}
+  hideCalculatorOperatorBar(true)
   transactionPresentation=mode
   var open=mode!=="closed"
   var receive=mode.indexOf("receive")===0
@@ -7447,9 +7853,11 @@ async function cc(){
   if (!assertWalletContext("startup-after-pin",false)){return false}
   markWalletBoot("pin-ready")
   $$$("#idMemo").value=""
-  updateLayout()
+  updateLayout(false)
   configureBalancePrivacyControl()
   refreshCombos()
+  configureCalculatorOperatorBar()
+  revealWalletAfterStartup()
 
   $$$('#comboBalance').addEventListener("change", function() {
     if (!assertWalletContext("calculator-balance",false)){return}
@@ -7503,6 +7911,7 @@ async function cc(){
   window.addEventListener("online", (e) => {online();console_log("online");scheduleStateRefresh()});
   document.addEventListener("DOMContentLoaded", function() {updateLayout();});
   document.addEventListener("visibilitychange", function() {
+    if (document.hidden){hideCalculatorOperatorBar(true)}
     if ((!document.hidden)&&isStateCoinActive()){
       wakeState("visible",!isSendCommitmentActive())
     }else{
@@ -7511,7 +7920,7 @@ async function cc(){
   });
   document.addEventListener("keydown", function(event) {
     clickedIt=Date.now()
-    if (event.key==="Escape"){hideReceiveQrOverlay();hidePaymentReceiptQrOverlay()}
+    if (event.key==="Escape"){hideReceiveQrOverlay();hidePaymentReceiptQrOverlay();hideCalculatorOperatorBar(true)}
     recordStateActivity("keyboard")
   });
   document.addEventListener("click", handleClick);
