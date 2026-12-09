@@ -1,7 +1,9 @@
-/* [CC-WALLET_ROT-SUPPORT-014]
-Prepare the tested support series as clean UTF-8 Wallet 1.2 source.
-Base: - Derived from CC-WALLET_ROT-SUPPORT-013
+/* [CC-WALLET MAZAcoin-002]
+Enable MAZA in the EFL-Slice Wallet 1.2 build.
+Base: - Derived from CC-WALLET_ROT-SUPPORT-014 / CC-WALLET v1.2.0
 Changes:
+- [CC-WALLET MAZAcoin-002] Add MAZA with USD as its default fiat and pin its signing vector
+- Calculate tiered diagnostic payment amounts from the selected coin's fee
 - [CC-WALLET_ROT-SUPPORT-014] Restore valid UTF-8 source encoding and intended language labels
 - Preserve the tested mnemonic recovery, CSV history, calculator, cash-back and startup changes
 - [CC-WALLET_ROT-SUPPORT-013] Expose the asynchronous local configuration readiness promise
@@ -561,14 +563,15 @@ $$$("#splashScreen").addEventListener("transitionend",function(event){
 
 var networks={}
 var supportedCoins={}
-const walletCoinTargets=Object.freeze(["efl","cdn","aur","dem","pak"])
+const walletCoinTargets=Object.freeze(["efl","cdn","aur","dem","pak","maza"])
 const p2wpkhDestinationCoins=Object.freeze(["cdn"])
 const walletFiatDefaults=Object.freeze({
   efl:Object.freeze(["eur","usd"]),
   dem:Object.freeze(["eur","usd"]),
   aur:Object.freeze(["isk","eur","usd"]),
   cdn:Object.freeze(["cad","usd"]),
-  pak:Object.freeze(["pkr","usd"])
+  pak:Object.freeze(["pkr","usd"]),
+  maza:Object.freeze(["usd"])
 })
 combos={
   Balance:{available:"|",selected:"|",active:"|",old:"|"},
@@ -599,7 +602,7 @@ change=addSupport(change,"fjc","fujicoin","Fujicoin","fjc","jpy")
 change=addSupport(change,"btc","bitcoin","Bitcoin","bitcoin","usd")
 change=addSupport(change,"ltc","litecoin","Litecoin","litecoin","usd")
 change=addSupport(change,"kmd","komodo","Komodo","komodo","usd")
-change=addSupport(change,"maza","maza","Mazacoin","mazacoin","eur")
+change=addSupport(change,"maza","maza","Mazacoin","mazacoin",walletFiatDefaults.maza[0])
 change=addSupport(change,"slg","sterlingcoin","Sterlingcoin","sterlingcoin","gbp")
 change=addSupport(change,"pak","pakcoin","Pakcoin","pakcoin","pkr")
 change=addSupport(change,"rubtc","rubtc","Russian Bitcoin","russia","rub")
@@ -786,6 +789,43 @@ supportedCoins["pak"].stateService={
 }
 supportedCoins["pak"].balance="0"
 supportedCoins["pak"].connections=0
+supportedCoins["maza"].defaultFiat=walletFiatDefaults.maza[0]
+supportedCoins["maza"].stateService={
+  url:"./proxy.php",
+  responseCoin:"MAZA",
+  uriScheme:"maza:",
+  unitsPerCoin:100000000,
+  decimals:8,
+  changeIndex:0,
+  receiveIndex:1,
+  initialReceiveCount:10,
+  maximumReceiveIndex:50,
+  receiveBatchSize:10,
+  reuseResetRemaining:20,
+  focusDuration:10*60*1000,
+  focusInterval:60*1000,
+  requestTimeout:8000,
+  spendableAge:60*1000+8000,
+  feeTierInputs:6,
+  minimumFeeSats:10000,
+  maximumRawTransactionHex:65000,
+  broadcastTimeout:30000,
+  maximumZeroConfirmationObservers:3,
+  historyTimeout:45000,
+  broadcastStatusInterval:60000,
+  testMnemonic:"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+  testAddresses:{
+    0:"MLhJ8cs5sG8YY6YcMs5rmqCV6hZjqF7LEE",
+    1:"M8jVzPpyy3HMLfhahY2fnqquLfqENRXaW8",
+    10:"MJgVh8XPxFYKcZCd9ePnkk9Se4PCXBoNy1"
+  },
+  testPassphrase:"TREZOR",
+  testPassphraseAddress:"MMgZuLyKwC8i5F57D2x4KtE9fTzGD8XhvH",
+  testSignedTxid:"0949905edba5c171ff196313e8da80202269c5093c7613e8fe2dca6b68b3a6ec",
+  testSignedByteLength:373
+}
+supportedCoins["maza"].balance="0"
+supportedCoins["maza"].connections=0
 if (change) {
   endorsed="aur|cdn|efl|cesc|dem|slg|pak|rubtc|boli|btc|ltc"
   testCombos()
@@ -6761,7 +6801,8 @@ function verifyLocalSendPlanning(coin=stateCoin){
   }
   if (failures!==3){throw new Error("Local send plan rejection test failed")}
   var small=Array.from({length:7},function(_,index){return makeUtxo(index+10,2*units/100,(index%service.initialReceiveCount)+1)})
-  var tiered=createLocalSendPlan(Object.assign({},snapshot,{utxos:small}),destination,"0.138",coin)
+  var tieredAmount=formatSats(small.reduce((total,input)=>total+input.valueSats,0)-2*service.minimumFeeSats,coin)
+  var tiered=createLocalSendPlan(Object.assign({},snapshot,{utxos:small}),destination,tieredAmount,coin)
   if ((tiered.inputs.length!==7)||(tiered.feeTiers!==2)||(tiered.feeSats!==2*service.minimumFeeSats)||(tiered.changeSats!==0)){
     throw new Error("Local tiered-fee selection test failed")
   }
@@ -6812,7 +6853,8 @@ function verifyLocalTransactionBuilding(coin=stateCoin){
     return makeUtxo(String(index+10).padStart(64,"0"),index,2*units/100,(index%service.initialReceiveCount)+1)
   })
   var tieredSnapshot=Object.assign({},snapshot,{utxos:tieredUtxos})
-  var tieredPlan=createLocalSendPlan(tieredSnapshot,destination,"0.138",coin)
+  var tieredAmount=formatSats(tieredUtxos.reduce((total,input)=>total+input.valueSats,0)-2*service.minimumFeeSats,coin)
+  var tieredPlan=createLocalSendPlan(tieredSnapshot,destination,tieredAmount,coin)
   var tieredResult=buildSignedTransaction(tieredPlan,service.testMnemonic,coin,"",transactionTime)
   if ((tieredResult.inputs.length!==7)||(tieredResult.outputs.length!==1)||(tieredResult.feeSats!==2*service.minimumFeeSats)||(!tieredResult.signaturesVerified)){
     throw new Error("Local tiered transaction test failed")
