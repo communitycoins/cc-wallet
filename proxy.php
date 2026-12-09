@@ -1,10 +1,13 @@
 <?php
-/* [CC-PROXY BOOTSTRAP-001]
-Accept hourly reports from approved proxies for coins with valid report tickers.
-Base: - Derived from CC-WALLET_ROT-SUPPORT-203 (CC-WALLET v1.2.0)
+/* [CC-PROXY MAZAcoin-002]
+Use one proxy source for MAZA routing and bootstrap hourly reporting.
+Base: - Derived from CC-PROXY MAZAcoin-001 and CC-PROXY BOOTSTRAP-001 (CC-WALLET v1.2.0)
 Changes:
+- [CC-PROXY MAZAcoin-002] Map mazacoin.org and its subdomains to MAZA when locally accepted
 - [CC-PROXY BOOTSTRAP-001] Validate hourly report tickers independently of local coin support
 - Limit hourly reports to 100 coin rows alongside the existing byte limit
+- [CC-PROXY MAZAcoin-001] Add the MAZA P2PKH version and height-3062000 chain anchor
+- Enable MAZA on proxies that include it in acceptedCoins
 - [CC-WALLET_ROT-SUPPORT-203] Verify non-OK proxyHello senders with one bounded HTTPS proxyInfo request
 - Record verified routeableRots instead of the coverage claimed by an unapproved sender
 - Keep existing OK proxies on their unchanged direct update path
@@ -29,7 +32,7 @@ Changes:
 */
 
 /* The configuration path itself remains fixed because it cannot be configured from inside that file. */
-define('CC_PROXY_SOURCE_ID','CC-PROXY-BOOTSTRAP-001');
+define('CC_PROXY_SOURCE_ID','CC-PROXY-MAZAcoin-002');
 define('CC_PROXY_DATA_DIR',dirname(__DIR__).'/CC-PROXY');
 define('CC_PROXY_ALLOW_HTTP_REGISTRATION',false);
 define('CC_PROXY_DIRECTORY_MAX',10);
@@ -52,7 +55,8 @@ $coinProtocols=[
     'AUR'=>['p2pkhVersion'=>23,'anchorHeight'=>5830000,'anchorHash'=>'dcbf0168d678c0ec57d834475920d4e19cc99d68e7fa5148fb692570a549b090'],
     'CDN'=>['p2pkhVersion'=>28,'bech32Hrp'=>'cdn','anchorHeight'=>600000,'anchorHash'=>'26e6c26b9a5eed6e85867dfd48cf6a6f276686dd40d91bdc07f5056103011b31'],
     'DEM'=>['p2pkhVersion'=>53,'anchorHeight'=>1390000,'anchorHash'=>'000000000000032ea2e46fcd5b6f99773cfd1f104a9203eedc195f3820526cfe'],
-    'PAK'=>['p2pkhVersion'=>55,'anchorHeight'=>1000000,'anchorHash'=>'c80d12187a4a7b241b9fc4bd3a0f03f98a2ad5fc70a7efcd57d88bf1d1027eb3']
+    'PAK'=>['p2pkhVersion'=>55,'anchorHeight'=>1000000,'anchorHash'=>'c80d12187a4a7b241b9fc4bd3a0f03f98a2ad5fc70a7efcd57d88bf1d1027eb3'],
+    'MAZA'=>['p2pkhVersion'=>50,'anchorHeight'=>3062000,'anchorHash'=>'000000000000001154f57afb2adc3ac2db71cf43a27fbf53060946be273be751']
 ];
 
 function configurationList($value) {
@@ -104,7 +108,8 @@ function primaryCoinForServerName($serverName,array $protocols) {
         'ourcoin.ca'=>'CDN',
         'deutsche-emark.org'=>'DEM',
         'pakcoin.io'=>'PAK',
-        'pakcoin.org'=>'PAK'
+        'pakcoin.org'=>'PAK',
+        'mazacoin.org'=>'MAZA'
     ];
     foreach ($domains as $domain=>$coin) {
         if (isset($protocols[$coin]) && serverNameMatchesDomain($serverName,$domain)) {return $coin;}
