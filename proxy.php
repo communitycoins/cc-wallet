@@ -1,8 +1,10 @@
 <?php
-/* [CC-WALLET_ROT-SUPPORT-203]
-Verify an unknown proxy through its public proxyInfo response before recording it as a candidate.
-Base: - Derived from CC-WALLET_ROT-SUPPORT-202
+/* [CC-PROXY BOOTSTRAP-001]
+Accept hourly reports from approved proxies for coins with valid report tickers.
+Base: - Derived from CC-WALLET_ROT-SUPPORT-203 (CC-WALLET v1.2.0)
 Changes:
+- [CC-PROXY BOOTSTRAP-001] Validate hourly report tickers independently of local coin support
+- Limit hourly reports to 100 coin rows alongside the existing byte limit
 - [CC-WALLET_ROT-SUPPORT-203] Verify non-OK proxyHello senders with one bounded HTTPS proxyInfo request
 - Record verified routeableRots instead of the coverage claimed by an unapproved sender
 - Keep existing OK proxies on their unchanged direct update path
@@ -27,7 +29,7 @@ Changes:
 */
 
 /* The configuration path itself remains fixed because it cannot be configured from inside that file. */
-define('CC_PROXY_SOURCE_ID','CC-WALLET_ROT-SUPPORT-203');
+define('CC_PROXY_SOURCE_ID','CC-PROXY-BOOTSTRAP-001');
 define('CC_PROXY_DATA_DIR',dirname(__DIR__).'/CC-PROXY');
 define('CC_PROXY_ALLOW_HTTP_REGISTRATION',false);
 define('CC_PROXY_DIRECTORY_MAX',10);
@@ -37,6 +39,7 @@ define('CC_PROXY_DIRECTORY_REPORT_RETRY',60);
 define('CC_PROXY_DIRECTORY_CACHE_SECONDS',3600);
 define('CC_PROXY_NETWORK_METRIC_VERSION',1);
 define('CC_PROXY_NETWORK_HOUR_MAX_BYTES',16384);
+define('CC_PROXY_NETWORK_HOUR_MAX_COINS',100);
 define('CC_PROXY_NETWORK_LOG_RETENTION_DAYS',7);
 define('CC_PROXY_NETWORK_REJECTION_MAX_BYTES',1048576);
 define('CC_PROXY_XHELP_MAX_BYTES',4096);
@@ -2166,12 +2169,10 @@ function networkMetricInteger($value) {
 }
 
 function validateNetworkHourRecord($raw,$hourUTC,&$coinCount) {
-    global $coinConfiguration;
-
     $coinCount=0;
     if (!is_string($raw) || $raw==='' || strlen($raw)>CC_PROXY_NETWORK_HOUR_MAX_BYTES || substr($raw,-1)!=="\n") {return false;}
     $lines=explode("\n",rtrim($raw,"\n"));
-    if (count($lines)<1 || count($lines)>count($coinConfiguration)+1) {return false;}
+    if (count($lines)>CC_PROXY_NETWORK_HOUR_MAX_COINS+1) {return false;}
     $summary=explode('|',$lines[0]);
     if (count($summary)!==count(networkSummaryFields()) || $summary[0]!==strval(CC_PROXY_NETWORK_METRIC_VERSION) || $summary[1]!==$hourUTC) {return false;}
     for ($index=2;$index<count($summary);$index++) {if (!networkMetricInteger($summary[$index])) {return false;}}
@@ -2181,7 +2182,7 @@ function validateNetworkHourRecord($raw,$hourUTC,&$coinCount) {
     $seen=[];
     foreach (array_slice($lines,1) as $line) {
         $parts=explode('|',$line);
-        if (count($parts)!==count(networkCoinFields()) || !isset($coinConfiguration[$parts[0]]) || isset($seen[$parts[0]])) {return false;}
+        if (count($parts)!==count(networkCoinFields()) || configurationTicker($parts[0])!==$parts[0] || isset($seen[$parts[0]])) {return false;}
         for ($index=1;$index<count($parts);$index++) {if (!networkMetricInteger($parts[$index])) {return false;}}
         $values=array_map('intval',array_slice($parts,1));
         $record=array_combine(array_slice(networkCoinFields(),1),$values);
