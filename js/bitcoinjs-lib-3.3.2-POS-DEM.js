@@ -18115,7 +18115,7 @@ module.exports = {
     scriptHash: 0x09,
     wif: 0xe0,
     HD: 13,
-    isPoS: true
+    isPoS: false
   },
   bolivarcoin: {
     messagePrefix: 'Bolivarcoin Signed Message:\n',
