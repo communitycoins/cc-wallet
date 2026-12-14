@@ -1,8 +1,10 @@
 <?php
-/* [CC-PROXY MAZAcoin-002]
-Use one proxy source for MAZA routing and bootstrap hourly reporting.
-Base: - Derived from CC-PROXY MAZAcoin-001 and CC-PROXY BOOTSTRAP-001 (CC-WALLET v1.2.0)
+/* [CC-PROXY CESC-001]
+Allow proxies to accept Cryptoescudo registrations and wallet requests.
+Base: - Derived from CC-PROXY MAZAcoin-002
 Changes:
+- [CC-PROXY CESC-001] Add the CESC P2PKH byte and Core checkpoint at height 165432
+- Recognize cryptoescudo.pt and its subdomains when CESC is locally accepted
 - [CC-PROXY MAZAcoin-002] Map mazacoin.org and its subdomains to MAZA when locally accepted
 - [CC-PROXY BOOTSTRAP-001] Validate hourly report tickers independently of local coin support
 - Limit hourly reports to 100 coin rows alongside the existing byte limit
@@ -32,7 +34,7 @@ Changes:
 */
 
 /* The configuration path itself remains fixed because it cannot be configured from inside that file. */
-define('CC_PROXY_SOURCE_ID','CC-PROXY-MAZAcoin-002');
+define('CC_PROXY_SOURCE_ID','CC-PROXY-CESC-001');
 define('CC_PROXY_DATA_DIR',dirname(__DIR__).'/CC-PROXY');
 define('CC_PROXY_ALLOW_HTTP_REGISTRATION',false);
 define('CC_PROXY_DIRECTORY_MAX',10);
@@ -56,7 +58,8 @@ $coinProtocols=[
     'CDN'=>['p2pkhVersion'=>28,'bech32Hrp'=>'cdn','anchorHeight'=>600000,'anchorHash'=>'26e6c26b9a5eed6e85867dfd48cf6a6f276686dd40d91bdc07f5056103011b31'],
     'DEM'=>['p2pkhVersion'=>53,'anchorHeight'=>1390000,'anchorHash'=>'000000000000032ea2e46fcd5b6f99773cfd1f104a9203eedc195f3820526cfe'],
     'PAK'=>['p2pkhVersion'=>55,'anchorHeight'=>1000000,'anchorHash'=>'c80d12187a4a7b241b9fc4bd3a0f03f98a2ad5fc70a7efcd57d88bf1d1027eb3'],
-    'MAZA'=>['p2pkhVersion'=>50,'anchorHeight'=>3062000,'anchorHash'=>'000000000000001154f57afb2adc3ac2db71cf43a27fbf53060946be273be751']
+    'MAZA'=>['p2pkhVersion'=>50,'anchorHeight'=>3062000,'anchorHash'=>'000000000000001154f57afb2adc3ac2db71cf43a27fbf53060946be273be751'],
+    'CESC'=>['p2pkhVersion'=>28,'anchorHeight'=>165432,'anchorHash'=>'6631a806d6c4b4e71fb784db243b7aa11773225a0be6a68f63b21aa6dd2d1349']
 ];
 
 function configurationList($value) {
@@ -109,7 +112,8 @@ function primaryCoinForServerName($serverName,array $protocols) {
         'deutsche-emark.org'=>'DEM',
         'pakcoin.io'=>'PAK',
         'pakcoin.org'=>'PAK',
-        'mazacoin.org'=>'MAZA'
+        'mazacoin.org'=>'MAZA',
+        'cryptoescudo.pt'=>'CESC'
     ];
     foreach ($domains as $domain=>$coin) {
         if (isset($protocols[$coin]) && serverNameMatchesDomain($serverName,$domain)) {return $coin;}
