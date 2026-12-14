@@ -18185,7 +18185,7 @@ module.exports = {
       private: 0x0488ade4,
     },
     pubKeyHash: 0x1c,
-    scriptHash: 0x05,
+    scriptHash: 0x58,
     wif: 0x9c,
     HD: 111,
     isPoS: false
