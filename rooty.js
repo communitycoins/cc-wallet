@@ -1,7 +1,9 @@
-/* [CC-WALLET MAZAcoin-002]
-Enable MAZA in the EFL-Slice Wallet 1.2 build.
-Base: - Derived from CC-WALLET_ROT-SUPPORT-014 / CC-WALLET v1.2.0
+/* [CC-WALLET CESC-001]
+Enable Cryptoescudo in the EFL-Slice Wallet 1.2 build.
+Base: - Derived from CC-WALLET MAZAcoin-002
 Changes:
+- [CC-WALLET CESC-001] Enable CESC with its existing derivation path, EUR default and Core fee policy
+- Pin CESC address, passphrase and signing vectors
 - [CC-WALLET MAZAcoin-002] Add MAZA with USD as its default fiat and pin its signing vector
 - Calculate tiered diagnostic payment amounts from the selected coin's fee
 - [CC-WALLET_ROT-SUPPORT-014] Restore valid UTF-8 source encoding and intended language labels
@@ -563,7 +565,7 @@ $$$("#splashScreen").addEventListener("transitionend",function(event){
 
 var networks={}
 var supportedCoins={}
-const walletCoinTargets=Object.freeze(["efl","cdn","aur","dem","pak","maza"])
+const walletCoinTargets=Object.freeze(["efl","cdn","aur","dem","pak","maza","cesc"])
 const p2wpkhDestinationCoins=Object.freeze(["cdn"])
 const walletFiatDefaults=Object.freeze({
   efl:Object.freeze(["eur","usd"]),
@@ -571,7 +573,8 @@ const walletFiatDefaults=Object.freeze({
   aur:Object.freeze(["isk","eur","usd"]),
   cdn:Object.freeze(["cad","usd"]),
   pak:Object.freeze(["pkr","usd"]),
-  maza:Object.freeze(["usd"])
+  maza:Object.freeze(["usd"]),
+  cesc:Object.freeze(["eur","usd"])
 })
 combos={
   Balance:{available:"|",selected:"|",active:"|",old:"|"},
@@ -596,7 +599,7 @@ var change=false
 change=addSupport(change,"aur","auroracoin","Auroracoin","aur","isk")
 change=addSupport(change,"cdn","canadaecoin","Canada eCoin","canada","cad")
 change=addSupport(change,"efl","egulden","eGulden","efl","eur")
-change=addSupport(change,"cesc","cryptoescudo","cryptoescudo","portugal","eur")
+change=addSupport(change,"cesc","cryptoescudo","Cryptoescudo","portugal",walletFiatDefaults.cesc[0])
 change=addSupport(change,"dem","emark","Deutsche eMark","germany","eur")
 change=addSupport(change,"fjc","fujicoin","Fujicoin","fjc","jpy")
 change=addSupport(change,"btc","bitcoin","Bitcoin","bitcoin","usd")
@@ -826,6 +829,45 @@ supportedCoins["maza"].stateService={
 }
 supportedCoins["maza"].balance="0"
 supportedCoins["maza"].connections=0
+supportedCoins["cesc"].name="Cryptoescudo"
+supportedCoins["cesc"].defaultFiat=walletFiatDefaults.cesc[0]
+supportedCoins["cesc"].stateService={
+  url:"./proxy.php",
+  responseCoin:"CESC",
+  uriScheme:"cryptoescudo:",
+  unitsPerCoin:100000000,
+  decimals:8,
+  changeIndex:0,
+  receiveIndex:1,
+  initialReceiveCount:10,
+  maximumReceiveIndex:50,
+  receiveBatchSize:10,
+  reuseResetRemaining:20,
+  focusDuration:10*60*1000,
+  focusInterval:60*1000,
+  requestTimeout:8000,
+  spendableAge:60*1000+8000,
+  feeTierInputs:6,
+  minimumFeeSats:100000,
+  softDustLimitSats:10000000,
+  maximumRawTransactionHex:65000,
+  broadcastTimeout:30000,
+  maximumZeroConfirmationObservers:3,
+  historyTimeout:45000,
+  broadcastStatusInterval:60000,
+  testMnemonic:"abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about",
+  testAddresses:{
+    0:"CKQMiYBvDLadjVh6etJHgBEMZXjkcRZ2Ak",
+    1:"CZdDqZsqFMfHSpgp2Vf2ZLkcY6SELTa8k4",
+    10:"CTGMyMkXkDDcK9Nrqn4vSp2PKqjRuTVPfm"
+  },
+  testPassphrase:"TREZOR",
+  testPassphraseAddress:"CeXu9AuQWRS1s7FcaWXyRNCgoR9WqG5BxM",
+  testSignedTxid:"a13b9b607987d9b25be58a6d5f489435d6814721ae4bf08a14f432713645c72a",
+  testSignedByteLength:374
+}
+supportedCoins["cesc"].balance="0"
+supportedCoins["cesc"].connections=0
 if (change) {
   endorsed="aur|cdn|efl|cesc|dem|slg|pak|rubtc|boli|btc|ltc"
   testCombos()
@@ -5946,14 +5988,17 @@ function createLocalSendPlan(snapshot,destination,amount,coin=stateCoin){
     throw sendPlanError("SELF_ADDRESS",T("txtOwnDestination"))
   }
   var amountSats=parseCoinAmount(amount,coin)
+  var softDustLimitSats=service.softDustLimitSats||0
+  var recipientSurcharge=amountSats<softDustLimitSats?service.minimumFeeSats:0
+  var firstTierFee=service.minimumFeeSats+recipientSurcharge
   var candidates=snapshot.utxos.map(function(utxo){return Object.assign({},utxo)}).sort(function(a,b){
     if (a.valueSats!==b.valueSats){return b.valueSats-a.valueSats}
     if (a.txid!==b.txid){return a.txid<b.txid?-1:1}
     return a.vout-b.vout
   })
   var availableSats=candidates.reduce(function(total,utxo){return total+utxo.valueSats},0)
-  if ((!Number.isSafeInteger(availableSats))||(availableSats<amountSats+service.minimumFeeSats)){
-    throw sendPlanError("INSUFFICIENT_BALANCE",insufficientBalanceMessage(service.minimumFeeSats,coin))
+  if ((!Number.isSafeInteger(availableSats))||(availableSats<amountSats+firstTierFee)){
+    throw sendPlanError("INSUFFICIENT_BALANCE",insufficientBalanceMessage(firstTierFee,coin))
   }
   var inputs=[]
   var inputTotalSats=0
@@ -5962,12 +6007,19 @@ function createLocalSendPlan(snapshot,destination,amount,coin=stateCoin){
   for (const candidate of candidates){
     inputs.push(candidate)
     inputTotalSats+=candidate.valueSats
-    feeSats=Math.ceil(inputs.length/service.feeTierInputs)*service.minimumFeeSats
+    feeSats=Math.ceil(inputs.length/service.feeTierInputs)*service.minimumFeeSats+recipientSurcharge
     targetSats=amountSats+feeSats
     if (!Number.isSafeInteger(inputTotalSats)||!Number.isSafeInteger(targetSats)){throw sendPlanError("INVALID_AMOUNT",T("txtAmountOutsideSafeRange"))}
     if (inputTotalSats>=targetSats){break}
   }
   if (inputTotalSats<targetSats){throw sendPlanError("INSUFFICIENT_BALANCE",insufficientBalanceMessage(feeSats,coin))}
+  var changeSats=inputTotalSats-targetSats
+  if ((changeSats>0)&&(changeSats<softDustLimitSats)){
+    // Omit change when its surcharge would consume the entire output.
+    var changeSurcharge=Math.min(changeSats,service.minimumFeeSats)
+    feeSats+=changeSurcharge
+    changeSats-=changeSurcharge
+  }
   var changeState=snapshot.addresses[service.changeIndex]
   if ((changeState==null)||(typeof changeState.address!=="string")){throw sendPlanError("INVALID_STATE",T("txtChangeAddressUnavailable"))}
   var frozenInputs=inputs.map(function(input){return Object.freeze(Object.assign({},input))})
@@ -5980,7 +6032,7 @@ function createLocalSendPlan(snapshot,destination,amount,coin=stateCoin){
     feeSats:feeSats,
     feeTiers:Math.ceil(inputs.length/service.feeTierInputs),
     inputTotalSats:inputTotalSats,
-    changeSats:inputTotalSats-targetSats,
+    changeSats:changeSats,
     changeIndex:service.changeIndex,
     changeAddress:changeState.address,
     inputs:frozenInputs
@@ -6794,10 +6846,12 @@ function verifyLocalSendPlanning(coin=stateCoin){
   try{createLocalSendPlan(snapshot,destination,"1."+"0".repeat(service.decimals)+"1",coin)}catch(error){if (error.code==="INVALID_AMOUNT"){failures++}}
   var fragmented=Array.from({length:13},function(_,index){return makeUtxo(index+20,(index===0?8:1)*service.minimumFeeSats,(index%service.initialReceiveCount)+1)})
   var fragmentedSnapshot=Object.assign({},snapshot,{utxos:fragmented})
+  var fragmentedAmountSats=(service.softDustLimitSats?18:19)*service.minimumFeeSats
+  var fragmentedFeeTiers=fragmentedAmountSats<(service.softDustLimitSats||0)?4:3
   try{
-    createLocalSendPlan(fragmentedSnapshot,destination,formatSats(19*service.minimumFeeSats,coin),coin)
+    createLocalSendPlan(fragmentedSnapshot,destination,formatSats(fragmentedAmountSats,coin),coin)
   }catch(error){
-    if ((error.code==="INSUFFICIENT_BALANCE")&&(error.message===insufficientBalanceMessage(3*service.minimumFeeSats,coin))){failures++}
+    if ((error.code==="INSUFFICIENT_BALANCE")&&(error.message===insufficientBalanceMessage(fragmentedFeeTiers*service.minimumFeeSats,coin))){failures++}
   }
   if (failures!==3){throw new Error("Local send plan rejection test failed")}
   var small=Array.from({length:7},function(_,index){return makeUtxo(index+10,2*units/100,(index%service.initialReceiveCount)+1)})
@@ -6805,6 +6859,17 @@ function verifyLocalSendPlanning(coin=stateCoin){
   var tiered=createLocalSendPlan(Object.assign({},snapshot,{utxos:small}),destination,tieredAmount,coin)
   if ((tiered.inputs.length!==7)||(tiered.feeTiers!==2)||(tiered.feeSats!==2*service.minimumFeeSats)||(tiered.changeSats!==0)){
     throw new Error("Local tiered-fee selection test failed")
+  }
+  if (service.softDustLimitSats){
+    var softLimit=service.softDustLimitSats
+    var baseFee=service.minimumFeeSats
+    var smallPayment=formatSats(softLimit/2,coin)
+    var smallChange=createLocalSendPlan(Object.assign({},snapshot,{utxos:[makeUtxo(40,softLimit,1)]}),destination,smallPayment,coin)
+    var noChange=createLocalSendPlan(Object.assign({},snapshot,{utxos:[makeUtxo(41,softLimit/2+2*baseFee+1,1)]}),destination,smallPayment,coin)
+    var atLimit=createLocalSendPlan(Object.assign({},snapshot,{utxos:[makeUtxo(42,2*softLimit+baseFee,1)]}),destination,formatSats(softLimit,coin),coin)
+    if ((smallChange.feeSats!==3*baseFee)||(smallChange.changeSats!==softLimit/2-3*baseFee)||(noChange.changeSats!==0)||(noChange.feeSats!==2*baseFee+1)||(atLimit.feeSats!==baseFee)||(atLimit.changeSats!==softLimit)){
+      throw new Error("Local soft dust fee test failed")
+    }
   }
   console_log(service.responseCoin+" send plan test passed: full UTXO selection, tiered fee, change index 0")
 }
